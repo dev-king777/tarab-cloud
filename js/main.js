@@ -1,5 +1,5 @@
 import {
-  state, onChange, loadLocal, currentUser, signIn, createAccount, signOut, refreshAll, refreshJobs,
+  state, onChange, loadLocal, currentUser, deviceUser, signIn, createAccount, signOut, refreshAll, refreshJobs,
   refreshWorker, workerOnline, songById, playlistSongs, addLink, retryJob, deleteJob, clearFinishedJobs,
   setLiked, renameSong, deleteSong, createPlaylist, renamePlaylist, deletePlaylist, addToPlaylist,
   removeFromPlaylist, getShareToken, startRealtime, catalog, catalogStatus, songForDeezer, addCatalogTracks,
@@ -2541,7 +2541,7 @@ async function boot() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   loadLocal();
   let user = null;
-  try { user = await currentUser(); } catch {}
+  try { user = (await currentUser()) || (await deviceUser()); } catch {}
   $("#boot").classList.add("out");
   if (!user) return showAuth();
   await startApp();

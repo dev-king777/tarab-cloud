@@ -59,6 +59,22 @@ export async function currentUser() {
   return state.user;
 }
 
+// Supabase can refuse us (quota restriction, outage) and the auth client then drops the saved
+// session. The library on this device is still ours, so open it in device-only mode.
+// Returns null after a real sign-out (that clears the library) or when the server is up again.
+export async function deviceUser() {
+  const id = state.songs[0]?.user_id;
+  if (!id) return null;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/songs?select=id&limit=1`, {
+      headers: { apikey: SUPABASE_KEY }, cache: "no-store", signal: AbortSignal.timeout(4000),
+    });
+    if (r.ok) return null; // server works: a normal sign-in is possible
+  } catch {}
+  state.user = { id, email: "" };
+  return state.user;
+}
+
 // The saved session, readable with no network (for opening the app offline).
 export function storedUser() {
   try {
@@ -104,6 +120,9 @@ function friendlyAuth(msg) {
 /* ---------- library ---------- */
 
 export async function refreshAll() {
+  // Without a session the server answers with empty lists, which would wipe the saved music.
+  const { data: auth } = await sb.auth.getSession();
+  if (!auth?.session) throw new Error("Not signed in");
   const [s, p, l] = await Promise.all([
     sb.from("songs").select("*").order("created_at", { ascending: false }),
     sb.from("playlists").select("*").order("created_at", { ascending: true }),
