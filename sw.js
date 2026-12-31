@@ -1,10 +1,10 @@
 // App shell offline. Music files are cached by the app itself (Cache API), not here.
-const VERSION = "tarab-shell-v19";
+const VERSION = "tarab-shell-v20";
 const SHELL = [
   "./",
   "index.html",
   "styles.css?v=15",
-  "js/main.js?v=16",
+  "js/main.js?v=17",
   "js/data.js",
   "js/media.js",
   "js/player.js",

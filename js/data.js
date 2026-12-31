@@ -129,7 +129,8 @@ export async function refreshAll() {
     sb.from("playlist_songs").select("playlist_id,song_id,position,added_at"),
   ]);
   if (s.error) throw s.error;
-  state.songs = s.data;
+  // songs added from a file while the server was refusing us exist only on this device
+  state.songs = [...state.songs.filter((x) => x.local), ...s.data];
   state.playlists = p.data || [];
   state.links = l.data || [];
   saveLocal();
@@ -265,6 +266,7 @@ export async function setLiked(song, liked) {
   song.liked = liked;
   saveLocal();
   emit("library");
+  if (song.local) return;
   const { error } = await sb.from("songs").update({ liked }).eq("id", song.id);
   if (error) {
     song.liked = !liked;
@@ -276,12 +278,15 @@ export async function setLiked(song, liked) {
 export async function bumpPlay(song) {
   if (!song || song.stream) return;
   song.play_count = (song.play_count || 0) + 1;
+  if (song.local) return saveLocal();
   sb.from("songs").update({ play_count: song.play_count }).eq("id", song.id).then(() => {});
 }
 
 export async function renameSong(song, title, artist) {
-  const { error } = await sb.from("songs").update({ title, artist }).eq("id", song.id);
-  if (error) throw error;
+  if (!song.local) {
+    const { error } = await sb.from("songs").update({ title, artist }).eq("id", song.id);
+    if (error) throw error;
+  }
   song.title = title;
   song.artist = artist;
   saveLocal();
@@ -291,8 +296,10 @@ export async function renameSong(song, title, artist) {
 export async function deleteSong(song) {
   const paths = [song.audio_path, song.cover_path].filter(Boolean);
   if (paths.length) await sb.storage.from(BUCKET).remove(paths);
-  const { error } = await sb.from("songs").delete().eq("id", song.id);
-  if (error) throw error;
+  if (!song.local) {
+    const { error } = await sb.from("songs").delete().eq("id", song.id);
+    if (error) throw error;
+  }
   state.songs = state.songs.filter((s) => s.id !== song.id);
   state.links = state.links.filter((l) => l.song_id !== song.id);
   saveLocal();
@@ -651,9 +658,21 @@ export async function uploadSongFile(file) {
   if (m) { artist = m[1].trim(); title = m[2].trim(); }
   const id = crypto.randomUUID();
   const path = `${state.user.id}/${id}.${ext}`;
-  const { error: upErr } = await sb.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: true });
-  if (upErr) throw upErr;
   const duration = await readDuration(file);
+  const { data: auth } = await sb.auth.getSession().catch(() => ({ data: null }));
+  let upErr = !auth?.session || navigator.onLine === false;
+  if (!upErr) upErr = (await sb.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: true })).error;
+  if (upErr) {
+    // no cloud right now: keep the song on this device only
+    const song = {
+      id, user_id: state.user.id, title, artist, duration, ext, size_bytes: file.size, local: true,
+      audio_path: null, cover_path: null, liked: false, play_count: 0, created_at: new Date().toISOString(),
+    };
+    state.songs.unshift(song);
+    saveLocal();
+    emit("library");
+    return song;
+  }
   const row = { id, title, artist, duration, audio_path: path, ext, size_bytes: file.size };
   const { data, error } = await sb.from("songs").insert(row).select().single();
   if (error) {

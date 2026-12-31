@@ -110,7 +110,6 @@ function pickAvatar() {
 
 // Audio files from the phone (Fichiers, Telegram/WhatsApp saved to Files…)
 function pickUpload() {
-  if (navigator.onLine === false) return toast("You need internet to upload a file", true);
   filePicker("audio/*,.mp3,.m4a,.aac,.wav,.flac", true, async (files) => {
     let ok = 0;
     for (const [i, f] of files.entries()) {
@@ -118,6 +117,10 @@ function pickUpload() {
       try {
         const song = await uploadSongFile(f);
         await putAudio(song.id, f);
+        if (song.local && !isOffline(song.id)) {
+          await deleteSong(song);
+          throw new Error("Couldn't save it on this device");
+        }
         ok++;
       } catch (e) {
         toast(e.message || `${f.name} didn't upload`, true);
